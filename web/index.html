@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#070a0f"><meta name="apple-mobile-web-app-capable" content="yes">
+<title>AES Remote Play</title>
+<meta name="apple-mobile-web-app-title" content="AES">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="mobile-web-app-capable" content="yes">
+<link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">
+<link rel="icon" type="image/png" sizes="512x512" href="/icon.png">
+<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
+<link rel="manifest" href="/manifest.webmanifest">
+<style>
+html,body{height:100%;margin:0;background:#040609;color:#f6fafc;overscroll-behavior:none;overflow:hidden}
+#oxide-link{--ice:#65d5ff;--shine:color-mix(in srgb,var(--ice) 48%,transparent);--tint:color-mix(in srgb,var(--ice) 16%,transparent);font:500 clamp(12px,1.58vw,18px)/1.35 -apple-system,"Segoe UI",sans-serif;position:absolute;inset:0;container-type:inline-size;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;pointer-events:none}
+#oxide-link *{box-sizing:border-box}
+#oxide-link [hidden]{display:none!important}
+#oxide-link button{appearance:none;display:inline-grid;place-items:center;margin:0;padding:0;border:0;background:none;color:inherit;font:inherit;line-height:1;touch-action:manipulation;user-select:none;-webkit-tap-highlight-color:transparent}
+#oxide-link svg{display:block;width:1.28em;height:1.28em;flex:none;stroke:currentColor;fill:none;stroke-linecap:round;stroke-linejoin:round;stroke-width:1.7}
+#oxide-link .row{display:flex;align-items:center}
+#oxide-link .pad{position:absolute;inset:0;opacity:var(--pad, .9);touch-action:none}
+#oxide-link .pad button,#oxide-link .toolbar{background:linear-gradient(155deg,#ffffff26,transparent 42%,#0001),#070b13a3;border:1.15px solid #e6f4ff99;box-shadow:inset 0 1px 2px #ffffff34,inset 0 0 .7em #ffffff0f,0 .2em .7em #0005;backdrop-filter:blur(7px);-webkit-backdrop-filter:blur(7px);border-radius:100px}
+#oxide-link .pad button{position:absolute;font-weight:650;touch-action:none}
+#oxide-link .pad button.down,#oxide-link .pad button:active,#oxide-link .pad .stick.down .cap{color:white;background:linear-gradient(155deg,var(--shine),#08101cc9),#122337ba;border-color:var(--ice);box-shadow:0 0 .7em var(--shine),inset 0 0 .5em var(--shine)}
+#oxide-link .pad button:hover{border-color:var(--ice)}
+#oxide-link .shoulder{width:8.6%;height:10.4%;top:6.5%;font-size:1.1em;letter-spacing:.04em}
+#oxide-link .shoulder.outer{top:6.5%;width:9%;border-radius:2.5cqw 1.4cqw 1.4cqw 1.4cqw}
+#oxide-link .shoulder.outer.right{border-radius:1.4cqw 2.5cqw 1.4cqw 1.4cqw}
+#oxide-link .toolbar{position:absolute;top:5.7%;left:50%;transform:translateX(-50%);gap:.65em;padding:.25em .6em .25em 1em;color:white;border-color:#ffffff54;background-color:#070e19b8;white-space:nowrap;line-height:1}
+#oxide-link .toolbar .signal{gap:.54em;font-size:.9em;font-weight:550;letter-spacing:.01em}
+#oxide-link .signal svg{width:1.5em;height:1.5em;color:var(--ice);stroke-width:2.1}
+#oxide-link .toolbar button{height:2.25em;width:2.25em;border-radius:50%}
+#oxide-link .toolbar button:hover{background:#fff2}
+#oxide-link .toolbar button[aria-pressed=true]{color:var(--ice)}
+#oxide-link .sep{height:1.2em;width:1px;background:#ffffff42;margin:0 .12em 0 .3em}
+#oxide-link .pad .stick{width:15.8%;aspect-ratio:1;top:34%;left:5.9%;border-radius:50%;border:1.5px solid #dbedff91;background:radial-gradient(circle,#131722a6 0 40%,#0000006e 57%,#c3d7ec1a 72%);box-shadow:inset 0 0 .9em #121823aa,0 .32em .8em #0003;backdrop-filter:blur(3px)}
+#oxide-link .stick:before{content:"";position:absolute;inset:5%;border-radius:100%;background:repeating-conic-gradient(#ffffff8c 0 1deg,transparent 1deg 7.5deg);mask:radial-gradient(closest-side,transparent 92%,black 93%)}
+#oxide-link .cap{position:absolute;inset:20%;border-radius:50%;background:linear-gradient(145deg,#67708097,#242932da 50%,#111821df);border:1.45px solid var(--ice);box-shadow:0 .2em .8em #0007,inset .1em .2em .5em #ffffff20,inset 0 0 0 .22em #10161a55,0 0 .6em var(--tint)}
+#oxide-link .cap:after{content:"";position:absolute;inset:12%;border-radius:50%;border:1px solid #effaff32}
+#oxide-link .pad .stick.alt{width:12.9%;left:66.8%;top:62.6%}
+#oxide-link .pad .face{width:7.08%;aspect-ratio:1;border-radius:50%;font-size:1.74em;font-weight:600;color:white}
+#oxide-link .pad .face.a{color:var(--ice);border:1.6px solid var(--ice);box-shadow:0 0 .45em var(--shine),inset 0 0 .5em var(--tint)}
+#oxide-link .pad .cross{position:absolute;left:20.2%;top:63.2%;width:13.6%;aspect-ratio:1}
+#oxide-link .cross button{inset:0 32% 64%;border-radius:23% 23% 16% 16%;transform-origin:50% 139%;border-color:#e3edf6a8}
+#oxide-link .cross button svg{width:53%;height:53%;stroke-width:2.45}
+#oxide-link .pad .utility{top:85%;height:8.2%;width:9.4%;font-size:.77em;font-weight:600;letter-spacing:.075em}
+#oxide-link .home{position:absolute;bottom:1.6%;height:.82%;width:15%;border-radius:100px;left:42.5%;background:#f3f5f8b8}
+
+#oxide-link .pad{inset:max(0px,env(safe-area-inset-top)) max(0px,env(safe-area-inset-right)) env(safe-area-inset-bottom) env(safe-area-inset-left);height:min(100%,52vw);width:min(100%,235vh);margin:auto}
+#oxide-link .pad button{touch-action:none;-webkit-backdrop-filter:blur(5px)}
+#oxide-link .toolbar{top:max(3.8%,env(safe-area-inset-top));padding:.35em .6em .35em 1em;gap:.45em;z-index:2}
+#oxide-link .toolbar button{height:max(33px,2.4em);width:max(33px,2.4em)}
+#oxide-link .toolbar .sound{display:inline-flex;gap:.45em;justify-content:center;align-items:center;width:auto;min-width:33px;padding:0 .55em;color:var(--ice)}
+#oxide-link .toolbar .sound span{font-size:.9em;font-weight:600}
+@media(max-width:540px){#oxide-link .toolbar .sound span{display:none}}
+#oxide-link .pad .utility{height:max(9%,30px);font-size:max(10px,.77em)}
+#oxide-link .shoulder{height:max(11%,34px)}
+#oxide-link .wait{position:absolute;inset:0;background:radial-gradient(ellipse at 50% 80%,var(--tint),transparent 80%),#080b10;display:flex;align-items:center;justify-content:center;text-align:center;padding:24px;flex-direction:column;gap:14px;font-size:16px}
+#oxide-link .wait b{font-size:clamp(23px,4vw,36px);letter-spacing:-.04em}
+#oxide-link .wait .brand{display:flex;align-items:center;gap:9px;color:var(--ice);font-weight:600}
+#oxide-link .wait p{color:#c3ced7;margin:0;max-width:34ch}
+#oxide-link .wait button{color:var(--ice);border:1px solid var(--ice);padding:14px 28px;background:linear-gradient(#ffffff25,#ffffff05);border-radius:25px;font-weight:600}
+#oxide-link.waiting .pad,#oxide-link.waiting .toolbar{display:none}
+#oxide-link:not(.waiting) .wait{display:none}
+#oxide-link .pad button.down{color:white;background:linear-gradient(var(--shine),#172638bb);border-color:var(--ice);box-shadow:0 0 12px var(--shine)}
+@media(orientation:portrait){
+ #oxide-link video{height:55%}
+ #oxide-link .pad{top:55%;bottom:2%;height:43%;width:100%;margin:auto}
+ #oxide-link .pad .face{width:12%;font-size:1.55em}
+ #oxide-link .pad .face:nth-of-type(7){left:77%!important;top:23%!important}
+ #oxide-link .pad .face:nth-of-type(8){left:67%!important;top:38%!important}
+ #oxide-link .pad .face:nth-of-type(9){left:87%!important;top:38%!important}
+ #oxide-link .pad .face.a{left:77%!important;top:53%!important}
+ #oxide-link .pad .stick{width:26%;left:4%}
+ #oxide-link .pad .stick.alt{width:21%;left:59%;top:68%}
+ #oxide-link .pad .cross{width:23%;top:66%}
+ #oxide-link .pad .shoulder{width:14%}
+ #oxide-link .pad .shoulder:nth-child(2){left:22%!important}
+ #oxide-link .pad .shoulder:nth-child(3){right:22%!important}
+ #oxide-link .pad .utility{width:16%;top:48%}
+ #oxide-link .pad .utility:last-child{top:61%;left:42%!important}
+ #oxide-link .pad .utility:nth-last-child(2){right:42%!important}
+}
+#oxide-link .wait .actions{display:flex;flex-wrap:wrap;justify-content:center;gap:10px}
+#oxide-link .wait .secondary{color:#d6dbe2;border-color:#ffffff55}
+#oxide-link .wait .device{font-size:13px;color:#c3ced7}
+#oxide-link .toolbar .leave{color:#ffb19a}
+@media(max-height:400px){#oxide-link .wait{gap:9px;padding:12px}#oxide-link .wait button{padding:10px 20px}}
+/* library styles */
+</style></head>
+<body><main id="oxide-link" class="waiting">
+<svg aria-hidden="true" style="position:absolute;width:0;height:0;overflow:hidden"><defs>
+ <symbol id="ol-cast" viewBox="0 0 24 24"><path d="M3 9V5q0-2 2-2h15q2 0 2 2v13q0 2-2 2h-5M2 12a9 9 0 0 1 9 9M2 16a5 5 0 0 1 5 5M2 20v1h1"/></symbol>
+ <symbol id="ol-x" viewBox="0 0 24 24"><path d="M4 4l16 16M20 4 4 20"/></symbol>
+ <symbol id="ol-phone" viewBox="0 0 24 24"><rect x="5.5" y="1.5" width="13" height="21" rx="3"/><path d="M11 19.5h2M9.8 4h4.4"/></symbol>
+ <symbol id="ol-check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m7 12 3.5 3.5 6.5-7"/></symbol>
+ <symbol id="ol-new" viewBox="0 0 24 24"><path d="M20 5v6h-6M4 19v-6h6M20 11a8 8 0 0 0-14-5M4 13a8 8 0 0 0 14 5"/></symbol>
+ <symbol id="ol-vol" viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3zM16 8a6 6 0 0 1 0 8M19 5a10 10 0 0 1 0 14"/></symbol>
+ <symbol id="ol-mute" viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3zM16 9l6 6m0-6-6 6"/></symbol>
+ <symbol id="ol-pad" viewBox="0 0 24 24"><path d="M8 5h8q4 0 5 5l1.5 7q.4 4-3 2L16 16H8l-3.5 3q-3.4 2-3-2L3 10q1-5 5-5Z"/><path d="M6 10.7h4m-2-2v4M15 11.6h.1m2.5-2.5h.1" stroke-width="2"/></symbol>
+ <symbol id="ol-up" viewBox="0 0 24 24"><path d="m5 15 7-7 7 7"/></symbol>
+</defs></svg>
+
+<video autoplay muted playsinline disablepictureinpicture></video>
+<div class="wait"><div class="brand"><svg><use href="#ol-cast"/></svg> AES Remote Play</div>
+<b id="headline">Connecting to AES…</b><p id="message">Keep AES open on your PC.</p>
+<div class="actions">
+<button id="play" hidden>Start playing</button>
+<button id="retry" hidden>Reconnect</button>
+<button id="leave" class="secondary" hidden>Disconnect</button>
+<button id="forget" class="secondary" hidden>Forget this PC</button>
+</div><span class="device"></span></div>
+<div class="pad" aria-label="Touch controls">
+   <button class="shoulder outer" style="left:5.7%">L2</button><button class="shoulder" style="left:15.8%">L1</button>
+   <button class="shoulder" style="right:15.8%">R1</button><button class="shoulder outer right" style="right:5.7%">R2</button>
+   <button class="stick" aria-label="Left stick"><span class="cap"></span></button>
+   <div class="cross"><button aria-label="Up"><svg><use href="#ol-up"/></svg></button><button aria-label="Right" style="transform:rotate(90deg)"><svg><use href="#ol-up"/></svg></button><button aria-label="Down" style="transform:rotate(180deg)"><svg><use href="#ol-up"/></svg></button><button aria-label="Left" style="transform:rotate(270deg)"><svg><use href="#ol-up"/></svg></button></div>
+   <button class="stick alt" aria-label="Right stick"><span class="cap"></span></button>
+   <button class="face" style="left:82.6%;top:29.5%">Y</button><button class="face" style="left:76.9%;top:41.7%">X</button>
+   <button class="face" style="left:88.3%;top:41.7%">B</button><button class="face a" style="left:82.6%;top:53.9%">A</button>
+   <button class="utility" style="right:50.8%">SELECT</button><button class="utility" style="left:50.8%">START</button>
+
+  </div>
+  <div class="toolbar row">
+   <div class="signal row"><svg viewBox="0 0 24 24"><path d="M2 8q10-9 20 0M5.5 12q6.5-6 13 0M9 16q3-3 6 0M12 19h.1"/></svg><span>Remote Play</span></div>
+   <div class="sep"></div>
+   <button class="sound" aria-label="Audio output" aria-haspopup="dialog"><svg><use href="#ol-vol"/></svg><span>Audio output</span></button>
+   <button class="toggle" aria-label="Show touch controls" aria-pressed="true"><svg><use href="#ol-pad"/></svg></button>
+   <button class="game-menu" aria-label="Game menu"><svg viewBox="0 0 24 24"><path d="M3 5h18M3 12h18M3 19h18"/></svg></button>
+   <button class="full" aria-label="Full screen"><svg viewBox="0 0 24 24"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/></svg></button>
+  </div>
+
+</main>
+<audio id="sound" playsinline></audio>
+<div id="aes-handset" hidden><div class="shell" aria-label="AES Companion"></div></div>
+<button id="enable-sound" hidden>Enable phone sound</button>
+<script src="/phone.js"></script>
+</body></html>

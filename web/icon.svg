@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <title>AES Oxide</title>
+  <!-- The three default ribbon gradients in AES_Rustified/src/logo.rs. -->
+  <defs>
+    <radialGradient id="glass" cx=".35" cy=".12" r="1">
+      <stop stop-color="#263343"/><stop offset=".59" stop-color="#121923"/>
+      <stop offset="1" stop-color="#0a0c12"/>
+    </radialGradient>
+    <linearGradient id="left" x2="0" y2="1">
+      <stop stop-color="#194d9c"/><stop offset="1" stop-color="#6690f1"/>
+    </linearGradient>
+    <linearGradient id="base" x2="1" y2="-.1">
+      <stop stop-color="#9182f4"/><stop offset="1" stop-color="#5764cf"/>
+    </linearGradient>
+    <linearGradient id="top" x1="1" y1="1" x2="0" y2="0">
+      <stop stop-color="#5a8beb"/><stop offset="1" stop-color="#52c8fa"/>
+    </linearGradient>
+    <path id="ribbon" fill-rule="evenodd" d="M130 118 Q130 63 178 90 L418 226 Q471 256 418 286 L178 422 Q130 449 130 394 Z M206 196 V316 L312 256 Z"/>
+    <clipPath id="outline">
+      <path clip-rule="evenodd" d="M130 118 Q130 63 178 90 L418 226 Q471 256 418 286 L178 422 Q130 449 130 394 Z M206 196 V316 L312 256 Z"/>
+    </clipPath>
+  </defs>
+  <rect width="512" height="512" fill="url(#glass)"/>
+  <use xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="#ribbon" y="7" fill="#060911" opacity=".54"/>
+  <g clip-path="url(#outline)">
+    <path d="M130 80 H206 V440 H130 Z" fill="url(#left)"/>
+    <path d="M130 360 L381 217 L448 254 V302 L130 450 Z" fill="url(#base)"/>
+    <path d="M130 80 H450 V258 L380 295 L130 153 Z" fill="url(#top)"/>
+    <path d="M130 153 L206 196 V204 Z M206 316 L130 360 L206 306 Z M312 256 L380 295 L387 291 Z" fill="#101537" opacity=".24"/>
+  </g>
+</svg>
