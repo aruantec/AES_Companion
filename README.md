@@ -37,3 +37,9 @@ The paired phone requests library metadata and cover thumbnails over local HTTP 
 AES passes its game presentation texture or the PSX display crop directly to a GPU scaler. The scaler writes planar video to a bounded readback ring. A separate encoder uses Windows Media Foundation when available and OpenH264 otherwise. The stream adapts resolution and bitrate using readback and encoder delays, queue pressure and receiver feedback. Sustained congestion steps quality down, with a 360p floor. Twelve good one-second windows allow a step back up. 3DS streams take the composed LCD frame directly from the display worker, bypassing desktop redraws and an extra GPU readback. The 3DS stream uses 960p, 720p, 480p and 360p targets, subject to aspect ratio. Auto limits the internal scale to fit the stream while connected. Manual settings stay unchanged. The pending frame slot keeps the newest picture, and WebRTC can send the previous picture while the encoder works. During streaming, the AES session log reports the encoder, picture dimensions, input and sent frames per second, and average preparation and encoding time every five seconds. On Windows, the hardware encoder thread runs at above-normal priority. The software fallback uses up to three threads. Late frames can be dropped. Opus carries stereo audio in 10 ms packets. The phone sends touch state immediately and repeats it while connected. Stale input expires.
 
 Tray mode transfers the session and graphics resources to a dedicated worker so frame delivery and input polling can continue independently of desktop redraws. The phone shows the received resolution and decoded frame rate when the browser supplies those statistics. The stream excludes AES menus, desktop windows and external emulator processes.
+
+## License
+
+Copyright (c) 2026 Joel Fung
+
+AES Companion is licensed under the [MIT License](LICENSE).
