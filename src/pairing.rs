@@ -4,6 +4,8 @@ use super::*;
 use axum::extract::ConnectInfo;
 #[path = "phone.rs"]
 mod phone;
+#[path = "app_tls.rs"]
+mod app_tls;
 use phone::{Endpoint, Listener, Transfer};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use sha2::{Digest, Sha256};
@@ -15,12 +17,17 @@ const PORT: u16 = 47111;
 // Keep the controls and reconnect loop in the initial response, even if AES
 // restarts between requests. Hash exactly the script text the browser parses.
 static PAGE: LazyLock<(String, String)> = LazyLock::new(|| {
-    let script = concat!(include_str!("../web/library.js"), "\n", include_str!("../web/phone.js")).replace("\r\n", "\n");
+    let script = concat!(
+        include_str!("../web/library.js"), "\n",
+        include_str!("../web/screen.js"), "\n",
+        include_str!("../web/pwa.js"), "\n",
+        include_str!("../web/phone.js"),
+    ).replace("\r\n", "\n");
     let hash = STANDARD.encode(Sha256::digest(script.as_bytes()));
     let probe = phone::NAME.as_ref().map(|n| format!(" http://{n}")).unwrap_or_default();
     let policy = format!(
         "default-src 'none'; script-src 'sha256-{hash}'; style-src 'unsafe-inline'; \
-         connect-src 'self'{probe}; img-src 'self' blob:; manifest-src 'self'; media-src blob:; frame-ancestors 'none'"
+         connect-src 'self'{probe}; img-src 'self' blob:; manifest-src 'self'; worker-src 'self'; media-src blob:; frame-ancestors 'none'"
     );
     let html = HTML.replace("/* library styles */", include_str!("../web/library.css")).replace(r#"<script src="/phone.js"></script>"#, &format!("<script>{script}</script>"));
     (policy, html)
@@ -43,9 +50,13 @@ static LAN: LazyLock<Mutex<Lan>> = LazyLock::new(Default::default);
 struct Phone {
     name: String,
     digest: String,
+    #[serde(default)]
+    app: bool,
 }
 struct Invite {
     token: String,
+    app: Option<AppSetup>,
+    attempts: u8,
     code: Arc<QrCode>,
     expires: Instant,
     pending: Option<(String, oneshot::Sender<String>)>,
@@ -55,6 +66,7 @@ struct Lan {
     file: Option<PathBuf>,
     phones: Vec<Phone>,
     listener: Option<Listener>,
+    app_server: Option<app_tls::Server>,
     transfer: Option<Transfer>,
     invite: Option<Invite>,
     error: Option<String>,
@@ -89,10 +101,22 @@ impl Lan {
         Ok(())
     }
     fn close_idle(&mut self) {
-        if self.phones.is_empty() && self.invite.is_none() {
+        if !self.phones.iter().any(|p| !p.app) && !self.invite.as_ref().is_some_and(|i| i.app.is_none()) {
             self.listener = None;
             self.transfer = None;
         }
+        if !self.phones.iter().any(|p| p.app) && !self.invite.as_ref().is_some_and(|i| i.app.is_some()) {
+            self.app_server = None;
+        }
+    }
+    fn restore(&mut self) -> Result<(), String> {
+        let browser = if self.phones.iter().any(|p| !p.app) { self.listen() } else { Ok(()) };
+        if self.phones.iter().any(|p| p.app) {
+            self.listen_app(false).map_err(|e| e.to_string())?;
+        }
+        browser?;
+        self.error = None;
+        Ok(())
     }
     fn remove(&mut self, id: &str) -> Result<(), String> {
         let mut next = self.phones.clone();
@@ -142,7 +166,7 @@ fn runtime() -> Result<&'static Runtime, String> {
                 if !lan.phones.is_empty()
                     && lan.invite.is_none()
                     && !streaming()
-                    && let Err(e) = lan.listen()
+                    && let Err(e) = lan.restore()
                 {
                     lan.error = Some(e);
                     delay = Duration::from_millis(1500);
@@ -178,15 +202,18 @@ pub fn init(folder: Option<PathBuf>) {
         }
     }
     if !lan.phones.is_empty()
-        && let Err(e) = runtime().and_then(|_| lan.listen())
+        && let Err(e) = runtime().and_then(|_| lan.restore())
     {
         lan.error = Some(e);
     }
 }
 
-pub fn url() -> Option<String> {
-    LAN.lock()
-        .unwrap()
+pub fn url(id: &str) -> Option<String> {
+    let lan = LAN.lock().unwrap();
+    if lan.phones.iter().any(|p| p.digest == id && p.app) {
+        return lan.app_server.as_ref().map(app_tls::Server::url);
+    }
+    lan
         .listener
         .as_ref()
         .and_then(|_| local_ip().ok())
@@ -208,6 +235,7 @@ pub fn status() -> Option<Status> {
             None => Status::Pairing {
                 code: inv.code.clone(),
                 expires: inv.expires,
+                app: inv.app.clone(),
             },
         });
     }
@@ -216,7 +244,7 @@ pub fn status() -> Option<Status> {
     {
         return Some(link.status.lock().unwrap().clone());
     }
-    if !lan.phones.is_empty() && lan.listener.is_some() {
+    if !lan.phones.is_empty() && (lan.listener.is_some() || lan.app_server.is_some()) {
         return Some(Status::Saved);
     }
     lan.error.clone().map(Status::Error)
@@ -239,6 +267,7 @@ pub fn shutdown() {
     let mut lan = LAN.lock().unwrap();
     lan.invite = None;
     lan.listener = None;
+    lan.app_server = None;
     lan.transfer = None;
 }
 pub fn forget(id: &str) -> Result<(), String> {
@@ -250,23 +279,40 @@ pub fn cancel_invite() {
     lan.close_idle();
 }
 pub fn invite() -> Result<(), String> {
+    begin_invite(false)
+}
+pub fn invite_app() -> Result<(), String> {
+    begin_invite(true)
+}
+fn begin_invite(install: bool) -> Result<(), String> {
     let mut lan = LAN.lock().unwrap();
     if HOST.lock().unwrap().as_ref().is_some_and(|h| h.current()) {
         return Ok(());
     }
-    let address = SocketAddr::new(local_ip()?, PORT);
     runtime()?;
-    lan.listen()?;
+    let ip = local_ip()?;
     let token = key()?;
-    let url = format!("http://{address}/#pair={token}");
+    let app = if install {
+        lan.listen_app(true).map_err(|e| e.to_string())?
+    } else {
+        lan.listen()?;
+        None
+    };
+    let url = match &app {
+        Some(setup) => setup.address.clone(),
+        None => format!("http://{ip}:{PORT}/#pair={token}"),
+    };
     let code = QrCode::encode_text(&url, QrCodeEcc::Medium).map_err(|e| e.to_string())?;
-    let expires = Instant::now() + EXPIRY;
+    let expires = Instant::now() + if install { Duration::from_secs(600) } else { EXPIRY };
     lan.invite = Some(Invite {
         token,
+        app,
+        attempts: 5,
         code: Arc::new(code),
         expires,
         pending: None,
     });
+    lan.close_idle();
     runtime()?.spawn(async move {
         tokio::time::sleep_until(expires.into()).await;
         let mut lan = LAN.lock().unwrap();
@@ -289,10 +335,12 @@ pub fn approve() -> Result<(), String> {
         return Err("Request expired. Try a new code.".into());
     }
     let secret = key()?;
+    let app = inv.app.is_some();
     let mut phones = lan.phones.clone();
     phones.push(Phone {
         name: name.clone(),
-        digest: digest(&secret),
+        digest: phone_digest(&secret, app),
+        app,
     });
     lan.save(phones)?;
     if let Some((_, reply)) = lan.invite.take().and_then(|i| i.pending) {
@@ -302,16 +350,32 @@ pub fn approve() -> Result<(), String> {
 }
 
 pub(super) fn authorized(headers: &HeaderMap, phone: &str) -> Result<bool, StatusCode> {
-    Ok(digest(credential(headers)?) == phone)
+    Ok(device_id(headers)? == phone)
 }
 
-fn credential(headers: &HeaderMap) -> Result<&str, StatusCode> {
+fn phone_digest(secret: &str, app: bool) -> String {
+    if app { digest(&format!("app:{secret}")) } else { digest(secret) }
+}
+fn device_id(headers: &HeaderMap) -> Result<String, StatusCode> {
+    Ok(phone_digest(bearer(headers)?, app_origin(headers)?))
+}
+// local_only has already matched Host against the accepting socket.
+fn app_origin(headers: &HeaderMap) -> Result<bool, StatusCode> {
     let host = headers.get("host").and_then(|h| h.to_str().ok()).ok_or(StatusCode::FORBIDDEN)?;
+    let app = host.rsplit_once(':').and_then(|(_, p)| p.parse().ok()) == Some(app_tls::PORT);
+    let scheme = if app { "https" } else { "http" };
     if headers.get("origin").and_then(|h| h.to_str().ok())
-        != Some(format!("http://{host}").as_str())
+        != Some(format!("{scheme}://{host}").as_str())
     {
         return Err(StatusCode::FORBIDDEN);
     }
+    Ok(app)
+}
+fn credential(headers: &HeaderMap) -> Result<&str, StatusCode> {
+    app_origin(headers)?;
+    bearer(headers)
+}
+fn bearer(headers: &HeaderMap) -> Result<&str, StatusCode> {
     headers
         .get("authorization")
         .and_then(|h| h.to_str().ok())
@@ -322,13 +386,14 @@ fn credential(headers: &HeaderMap) -> Result<&str, StatusCode> {
 #[derive(serde::Deserialize)]
 struct Request {
     name: String,
+    pin: Option<String>,
 }
 type Reply = Result<Json<serde_json::Value>, StatusCode>;
 async fn pair(
     headers: HeaderMap,
     Json(req): Json<Request>,
 ) -> Reply {
-    let code = credential(&headers)?;
+    let app = app_origin(&headers)?;
     let name: String = req
         .name
         .chars()
@@ -342,9 +407,22 @@ async fn pair(
             .invite
             .as_mut()
             .filter(|inv| {
-                inv.token == code && inv.expires > Instant::now() && inv.pending.is_none()
+                inv.app.is_some() == app && inv.expires > Instant::now() && inv.pending.is_none()
             })
             .ok_or(StatusCode::GONE)?;
+        if let Some(setup) = &inv.app {
+            if req.pin.as_deref() != Some(&setup.pin) {
+                inv.attempts -= 1;
+                if inv.attempts == 0 {
+                    lan.invite = None;
+                    lan.close_idle();
+                    return Err(StatusCode::GONE);
+                }
+                return Err(StatusCode::UNAUTHORIZED);
+            }
+        } else if bearer(&headers)? != inv.token {
+            return Err(StatusCode::GONE);
+        }
         inv.pending = Some((
             if name.trim().is_empty() {
                 "Phone".into()
@@ -356,7 +434,7 @@ async fn pair(
     }
     let secret = rx.await.map_err(|_| StatusCode::GONE)?;
     Ok(Json(
-        serde_json::json!({"id":digest(&secret)[..4].to_uppercase(),"key":secret}),
+        serde_json::json!({"id":phone_digest(&secret, app)[..4].to_uppercase(),"key":secret}),
     ))
 }
 #[derive(serde::Deserialize)]
@@ -369,7 +447,7 @@ async fn resume(
     headers: HeaderMap,
     Json(req): Json<Offer>,
 ) -> Reply {
-    let id = digest(credential(&headers)?);
+    let id = device_id(&headers)?;
     let address = match endpoint.local {
         Some(a) if a.is_ipv4() => a,
         _ => SocketAddr::new(local_ip().map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?, PORT),
@@ -401,6 +479,7 @@ async fn resume(
             return Err(StatusCode::CONFLICT);
         }
         lan.invite = None;
+        lan.close_idle();
         if req.automatic && lan.paused.as_ref() == Some(&id) {
             return Err(StatusCode::LOCKED);
         }
@@ -424,7 +503,7 @@ async fn resume(
 async fn remove(
     headers: HeaderMap,
 ) -> Result<StatusCode, StatusCode> {
-    let id = digest(credential(&headers)?);
+    let id = device_id(&headers)?;
     forget(&id).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -433,12 +512,31 @@ async fn remove(
 mod tests {
     use super::*;
     #[test]
+    fn app_keys_and_browser_keys_are_separate_and_check_the_actual_origin() {
+        let mut h = HeaderMap::new();
+        h.insert("host", "192.168.1.2:47112".parse().unwrap());
+        h.insert("origin", "https://192.168.1.2:47112".parse().unwrap());
+        let secret = key().unwrap();
+        h.insert("authorization", format!("Bearer {secret}").parse().unwrap());
+        let app = device_id(&h).unwrap();
+        assert_eq!(app, phone_digest(&secret, true));
+        h.insert("origin", "http://192.168.1.2:47112".parse().unwrap());
+        assert_eq!(device_id(&h), Err(StatusCode::FORBIDDEN));
+        h.insert("host", "192.168.1.2:47111".parse().unwrap());
+        h.insert("origin", "http://192.168.1.2:47111".parse().unwrap());
+        assert!(!authorized(&h, &app).unwrap());
+        assert_eq!(device_id(&h).unwrap(), digest(&secret));
+    }
+
+    #[test]
     fn phone_boots_from_one_response_with_a_matching_script_hash() {
         let (policy, html) = &*PAGE;
         assert!(!html.contains("<script src="));
         let (_, script) = html.split_once("<script>").unwrap();
         let (script, _) = script.split_once("</script>").unwrap();
         assert!(script.contains("new RTCPeerConnection"));
+        assert!(script.contains("serviceWorker.register('/sw.js'"));
+        assert!(policy.contains("worker-src 'self'"));
         assert!(policy.contains(&format!("'sha256-{}'", STANDARD.encode(Sha256::digest(script)))));
     }
 
@@ -454,6 +552,7 @@ mod tests {
         lan.save(vec![Phone {
             name: "Phone".into(),
             digest: id.clone(),
+            app: false,
         }])
         .unwrap();
         let mut media = Some(Link::new(

@@ -21,7 +21,7 @@ static WEB: OnceLock<Runtime> = OnceLock::new();
 #[derive(Clone, Copy)]
 pub(super) struct Endpoint {
     pub(super) local: Option<SocketAddr>,
-    peer: IpAddr,
+    pub(super) peer: IpAddr,
 }
 impl Connected<IncomingStream<'_, tokio::net::TcpListener>> for Endpoint {
     fn connect_info(stream: IncomingStream<'_, tokio::net::TcpListener>) -> Self {
@@ -29,7 +29,7 @@ impl Connected<IncomingStream<'_, tokio::net::TcpListener>> for Endpoint {
     }
 }
 
-fn neighbour(peer: IpAddr, local: IpAddr) -> bool {
+pub(super) fn neighbour(peer: IpAddr, local: IpAddr) -> bool {
     match (peer, local) {
         (IpAddr::V4(p), IpAddr::V4(l)) => {
             (p.is_private() || p.is_link_local()) && (l.is_private() || l.is_link_local())
@@ -50,14 +50,25 @@ async fn local_only(
 ) -> Response {
     let Some(local) = endpoint.local else { return StatusCode::FORBIDDEN.into_response() };
     let host = request.headers().get("host").and_then(|h| h.to_str().ok());
+    let app = local.port() == app_tls::PORT;
     if !neighbour(endpoint.peer, local.ip())
-        || !host.is_some_and(|h| h == local.to_string() || NAME.as_deref() == Some(h))
+        || !host.is_some_and(|h| h == local.to_string() || (!app && NAME.as_deref() == Some(h)))
+        || (app && matches!(request.uri().path(), "/home" | "/claim" | "/hello"))
+        || (!app && request.uri().path() == "/sw.js")
     {
         return StatusCode::FORBIDDEN.into_response();
     }
+    let public = app && request.method() == axum::http::Method::GET
+        && request.uri().query().is_none() && !request.headers().contains_key("authorization")
+        && matches!(request.uri().path(), "/" | "/sw.js" | "/manifest.webmanifest"
+            | "/icon.png" | "/icon-192.png" | "/apple-touch-icon.png");
     let mut reply = next.run(request).await;
-    reply.headers_mut().insert("connection", axum::http::HeaderValue::from_static("close"));
-    reply.headers_mut().insert("cache-control", axum::http::HeaderValue::from_static("no-store"));
+    if !app {
+        reply.headers_mut().insert("connection", axum::http::HeaderValue::from_static("close"));
+    }
+    let policy = if public { "no-cache" } else { "no-store" };
+    reply.headers_mut().insert("cache-control", axum::http::HeaderValue::from_static(policy));
+    reply.headers_mut().insert("x-content-type-options", axum::http::HeaderValue::from_static("nosniff"));
     reply
 }
 
@@ -76,42 +87,67 @@ pub(super) struct Transfer {
     secret: String,
     pub(super) expires: Instant,
 }
+pub(super) fn web_runtime() -> Result<&'static Runtime, String> {
+    if WEB.get().is_none() {
+        let web = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .thread_name("aes-phone-page")
+            .enable_all()
+            .build()
+            .map_err(|e| e.to_string())?;
+        let _ = WEB.set(web);
+    }
+    Ok(WEB.get().unwrap())
+}
+
+static WORKER: LazyLock<String> = LazyLock::new(|| {
+    let source = include_str!("../web/sw.js");
+    let digest = Sha256::new()
+        .chain_update(&PAGE.1)
+        .chain_update(include_str!("../web/manifest.webmanifest"))
+        .chain_update(include_bytes!("../web/icon.png"))
+        .chain_update(include_bytes!("../web/icon-192.png"))
+        .chain_update(include_bytes!("../web/apple-touch-icon.png"))
+        .chain_update(source)
+        .finalize();
+    let version: String = digest[..12].iter().map(|b| format!("{b:02x}")).collect();
+    source.replace("__AES_VERSION__", &version)
+});
+
+pub(super) fn router() -> Router {
+    Router::new()
+        .route("/", get(page))
+        .route("/sw.js", get(|| async {
+            ([("Content-Type", "text/javascript; charset=utf-8")], WORKER.as_str())
+        }))
+        .route("/icon.png", get(|| async { png(include_bytes!("../web/icon.png")) }))
+        .route("/icon-192.png", get(|| async { png(include_bytes!("../web/icon-192.png")) }))
+        .route("/apple-touch-icon.png", get(|| async {
+            png(include_bytes!("../web/apple-touch-icon.png"))
+        }))
+        .route("/manifest.webmanifest", get(|| async {
+            ([("Content-Type", "application/manifest+json")], include_str!("../web/manifest.webmanifest"))
+        }))
+        .route("/hello", get(hello))
+        .route("/home", post(home))
+        .route("/claim", post(claim))
+        .route("/pair", post(pair))
+        .route("/resume", post(resume))
+        .route("/library", post(crate::control::library))
+        .route("/forget", post(remove))
+        .layer(DefaultBodyLimit::max(65536))
+        .layer(middleware::from_fn(local_only))
+}
+
 impl Lan {
     pub(super) fn listen(&mut self) -> Result<(), String> {
         if self.listener.as_ref().is_some_and(|s| !s.tasks[0].is_finished()) {
             return Ok(());
         }
         self.listener = None;
-        if WEB.get().is_none() {
-            let web = tokio::runtime::Builder::new_multi_thread()
-                .worker_threads(1)
-                .thread_name("aes-phone-page")
-                .enable_all()
-                .build()
-                .map_err(|e| e.to_string())?;
-            let _ = WEB.set(web);
-        }
-        let rt = WEB.get().unwrap();
+        let rt = web_runtime()?;
         let _guard = rt.enter();
-        let app = Router::new()
-            .route("/", get(page))
-            .route("/icon.png", get(|| async { png(include_bytes!("../web/icon.png")) }))
-            .route("/icon-192.png", get(|| async { png(include_bytes!("../web/icon-192.png")) }))
-            .route("/apple-touch-icon.png", get(|| async {
-                png(include_bytes!("../web/apple-touch-icon.png"))
-            }))
-            .route("/manifest.webmanifest", get(|| async {
-                ([("Content-Type", "application/manifest+json")], include_str!("../web/manifest.webmanifest"))
-            }))
-            .route("/hello", get(hello))
-            .route("/home", post(home))
-            .route("/claim", post(claim))
-            .route("/pair", post(pair))
-            .route("/resume", post(resume))
-            .route("/library", post(crate::control::library))
-            .route("/forget", post(remove))
-            .layer(DefaultBodyLimit::max(65536))
-            .layer(middleware::from_fn(local_only));
+        let app = router();
         let serve = |listener: TcpListener| -> std::io::Result<_> {
             listener.set_nonblocking(true)?;
             let socket = tokio::net::TcpListener::from_std(listener)?;

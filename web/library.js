@@ -246,7 +246,8 @@ function tile(i){
 }
 function consoleTile(k){return btn('sys-'+k,'tile',image(k)+'<span>'+systems[k]+'</span>')}
 function header(){
-  return '<div class="bar">'+logo+btn('output','connected',icon('cast')+'Connected','Audio output, '+routes[state.route])+btn(isMusic(state.page)?'findsong':'search','round',icon('search'),isMusic(state.page)?'Search audio':'Search games')+'</div>';
+  const expand=canGoFull?btn('fullscreen','round full',''):'';
+  return '<div class="bar">'+logo+btn('output','connected',icon('cast')+'Connected','Audio output, '+routes[state.route])+btn(isMusic(state.page)?'findsong':'search','round',icon('search'),isMusic(state.page)?'Search audio':'Search games')+expand+'</div>';
 }
 function tabs(){
   const s=state;
@@ -334,6 +335,7 @@ function render(){
    const main=s.page==='remote'?remote():!rev?'<div class="notice">'+(failed?'Library unavailable. Retrying…':'Loading your library…')+'</div>':s.page==='music'?music():isMusic(s.page)?albumList():s.page==='library'?home():list();
    const status=waiting?'Starting Remote Play…':notice;
    shell.innerHTML='<div class="scroll">'+header()+main+'</div>'+(status?'<div class="status" role="status">'+status+'</div>':'')+mini+tabs();
+   if(canGoFull)paintFullscreen(shell.querySelector('.full'));
  }
  if(s.pop==='output'||s.pop==='game-output')shell.insertAdjacentHTML('beforeend',outputPanel(true));
  shell.querySelectorAll('[data-level]').forEach(input=>{
@@ -393,7 +395,7 @@ function viewGame(on){
      state.page=state.from;state.from='';
    }
  }
- if(!on&&document.fullscreenElement)document.exitFullscreen().catch(()=>{});
+ syncGameOrientation();
  render();update();
 }
 function sync(info,force=false){
@@ -447,6 +449,7 @@ function overlay(which){
 }
 function act(key){
  const s=state;
+ if(key==='fullscreen')return toggleFullscreen();
  enableAudio();
  if(ctl?.readyState!=='open'&&key!=='disconnect'){notify('Connecting to AES…');return}
  if(key==='disconnect'){restoreStream=false;try{sessionStorage.removeItem('aes-stream')}catch{}end('Disconnected');return}
@@ -507,6 +510,6 @@ shell.addEventListener('touchend',e=>{
  touch=null;
 },{passive:true});
 reset();
-return {sync,reset,overlay,subscribe,spectrum,wantsSound,streaming:()=>stream,accent:color=>root.style.setProperty('--ice',color),
+return {sync,reset,overlay,subscribe,spectrum,wantsSound,notify,streaming:()=>stream,accent:color=>root.style.setProperty('--ice',color),
  hide:()=>root.hidden=true,show:()=>{root.hidden=false;if(!shell.children.length)render()}};
 })();

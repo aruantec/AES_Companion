@@ -167,6 +167,11 @@
 @container(max-width:350px){#aes-handset .screen .pop{padding:5px}#aes-handset .screen .route-box{padding:6px}#aes-handset .screen .route-title{padding-bottom:5px}#aes-handset .screen .level{min-height:30px}}
 #aes-handset .aud-index .heading{font-size:21px}
 #aes-handset .bar button.connected{min-height:44px}
+@container(max-width:365px){
+ #aes-handset .bar button.connected{font-size:0;gap:0;min-width:44px}
+ #aes-handset .bar button.connected svg{width:20px}
+}
+:fullscreen #aes-handset .full,:fullscreen #oxide-link .toolbar .full{color:var(--ice)}
 @container(max-width:350px){#aes-handset .audio-view{padding:0 12px 12px}#aes-handset .trackname{font-size:21px}#aes-handset .aud-head strong{font-size:13px}#aes-handset .aud-head button{font-size:12px}#aes-handset .tabs button{font-size:10px}#aes-handset .route-title small{font-size:11px}#aes-handset .outputs button{font-size:11.5px}#aes-handset .level{gap:7px}#aes-handset .art-stage{margin:3px -12px 0}}
 
 #aes-handset[hidden],#enable-sound[hidden]{display:none}

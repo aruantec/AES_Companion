@@ -12,7 +12,7 @@ pub fn set_diagnostics(log: fn(&str)) {
     let _ = LOG.set(log);
 }
 pub use pairing::{
-    approve, cancel_invite, disconnect, forget, init, invite, phones, shutdown, status, url,
+    approve, cancel_invite, disconnect, forget, init, invite, invite_app, phones, shutdown, status, url,
 };
 mod rtc;
 mod video;
@@ -72,11 +72,18 @@ static ACCENT: AtomicU32 = AtomicU32::new(0x65d5ff);
 #[derive(Clone)]
 pub enum Status {
     Saved,
-    Pairing { code: Arc<QrCode>, expires: Instant },
+    Pairing { code: Arc<QrCode>, expires: Instant, app: Option<AppSetup> },
     Approval(String),
     Connecting(String),
     Connected(String),
     Error(String),
+}
+#[derive(Clone)]
+pub struct AppSetup {
+    pub pin: String,
+    pub folder: std::path::PathBuf,
+    pub address: String,
+    pub fingerprint: String,
 }
 #[derive(Clone, Copy, Default)]
 pub struct Pad {

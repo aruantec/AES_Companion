@@ -10,7 +10,7 @@ history.replaceState(null,'',location.pathname);
 const retry=$('#retry'), leave=$('#leave'), forget=$('#forget');
 let saved=null;
 try{saved=JSON.parse(localStorage.getItem('aes-phone'))}catch{}
-let pc,dc,sequence=0,live=false,playing=false,closed=true,heartbeat,stats,ready=false,wake;
+let pc,dc,sequence=0,live=false,playing=false,closed=true,heartbeat,stats,ready=false;
 let reconnect,deadline,generation=0,resumable=false,lastSeen=0,stored=true;
 let ctl,visibleSince=0,playbackId=0,recoverAfter=0;
 let sleeping=document.hidden,busyRetries=0;
@@ -30,14 +30,21 @@ function enableAudio(){
   const stamp=generation;
   sound.play().catch(e=>{if(stamp===generation&&e.name==='NotAllowedError'&&library.wantsSound())unlock.hidden=false});
 }
-sound.onplaying=()=>{unlock.hidden=true;send()};
+function syncScreen(){
+  // WebRTC keeps its audio track open even when the host pauses a song.
+  const listening=library.wantsSound()&&!sound.muted&&!sound.paused&&sound.readyState>=2;
+  keepScreenAwake(ready&&!closed&&!sleeping&&(library.streaming()||listening));
+}
+sound.onplaying=()=>{unlock.hidden=true;send();syncScreen()};
+sound.onpause=sound.onended=sound.onvolumechange=syncScreen;
 unlock.onclick=enableAudio;
 function message(title,detail,action=false){
   library.hide();$('.wait').style.visibility='';unlock.hidden=true;root.classList.add('waiting');$('#headline').textContent=title;$('#message').textContent=detail;play.hidden=!action;
   retry.hidden=!closed||!saved;
   forget.hidden=!closed||!saved;
   leave.hidden=closed||!saved;
-  $('.device').textContent=saved?(stored?'Paired · '+saved.id+'   /   Bookmark this page to return':'Browser storage unavailable. Keep this tab open.'):'';
+  $('.device').textContent=saved?(stored?'Paired · '+saved.id+(immersiveLaunch?'':'   /   Bookmark this page to return'):'Browser storage unavailable. Keep this tab open.'):'';
+  if(location.protocol==='https:')companionApp.show(closed&&!saved,title);
 }
 function rememberPhone(result){
   saved=result;
@@ -46,8 +53,8 @@ function rememberPhone(result){
 // Like AruanREC, keep the numeric address on phones without local name
 // resolution. Only move after a second request reaches the same AES.
 async function useLocalName(current){
-  if(checkedHome||location.hostname.endsWith('.local')||!stored||
-     matchMedia('(display-mode: standalone)').matches||navigator.standalone)return false;
+  if(location.protocol==='https:'||checkedHome||location.hostname.endsWith('.local')||!stored||
+     immersiveLaunch||matchMedia('(display-mode: standalone)').matches||navigator.standalone)return false;
   const controller=new AbortController();
   const timer=setTimeout(()=>controller.abort(),3000);
   try{
@@ -72,6 +79,7 @@ function end(reason,automatic=false,detail=''){
   ++generation;
   clearTimeout(deadline);clearTimeout(reconnect);clearInterval(heartbeat);clearInterval(stats);
   library.reset(!!(saved&&automatic));
+  syncGameOrientation();
   release();
   if(dc?.readyState==='open')try{dc.send('bye')}catch{}
   if(dc)dc.onclose=dc.onopen=dc.onmessage=null;
@@ -79,7 +87,7 @@ function end(reason,automatic=false,detail=''){
   ctl=dc=pc=null;
   sound.pause();sound.srcObject=null;
   video.pause();video.muted=true;video.srcObject=null;
-  media=null;wake?.release().catch(()=>{});wake=null;
+  media=null;keepScreenAwake(false);
   ready=playing=live=false;closed=true;resumable=!!(saved&&automatic);
   message(reason,detail||(resumable?'Reconnecting to AES…':saved?'Your phone is still paired.':'Scan a new code from Remote Play in AES.'));
   if(resumable&&!sleeping&&!document.hidden)reconnect=setTimeout(()=>start(true),1500);
@@ -87,13 +95,15 @@ function end(reason,automatic=false,detail=''){
 function post(path,key,body,timeout=16000){
   const controller=new AbortController();
   const timer=setTimeout(()=>controller.abort(),timeout);
-  return fetch(path,{method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},
+  const headers={'Content-Type':'application/json'};
+  if(key)headers.Authorization='Bearer '+key;
+  return fetch(path,{method:'POST',headers,
     body:JSON.stringify(body),cache:'no-store',signal:controller.signal}).finally(()=>clearTimeout(timer));
 }
 retry.onclick=()=>start(false);
 leave.onclick=()=>end('Disconnected');
 forget.onclick=async()=>{
-  if(!saved||!confirm('Forget this PC? Pairing again will require a new QR code.'))return;
+  if(!saved||!confirm('Forget this PC? Pairing again will require a new code.'))return;
   clearTimeout(reconnect);resumable=false;
   retry.disabled=forget.disabled=true;
   try{
@@ -164,7 +174,7 @@ function background(){
   release();
   reportVisibility();
   library.subscribe();
-  wake?.release().catch(()=>{});wake=null;
+  keepScreenAwake(false);
 }
 function foreground(){
   if(document.hidden)return;
@@ -181,7 +191,6 @@ function foreground(){
   reportVisibility();
   library.subscribe();send();
   enableAudio();update();
-  if(playing)keepAwake();
 }
 document.addEventListener('visibilitychange',()=>document.hidden?background():foreground());
 document.addEventListener('freeze',background);
@@ -198,15 +207,13 @@ $('.toggle').onclick=()=>{
 $('.sound').onclick=()=>library.overlay('output');
 $('.game-menu').onclick=()=>library.overlay('menu');
 const full=$('.full');
-full.hidden=!document.fullscreenEnabled;
-full.onclick=async()=>{
-  if(document.fullscreenElement){await document.exitFullscreen();return}
-  try{await document.documentElement.requestFullscreen({navigationUI:'hide'});await screen.orientation?.lock?.('landscape')}catch{}
-};
+paintFullscreen(full);
+full.onclick=toggleFullscreen;
 function update(){
   if(closed||!ready)return;
+  syncScreen();
   if(!library.streaming()){
-    if(playing){video.pause();release();wake?.release().catch(()=>{});wake=null;playing=false}
+    if(playing){video.pause();release();playing=false}
     root.classList.add('waiting');
     $('.wait').style.visibility='hidden';
     library.show();
@@ -216,21 +223,11 @@ function update(){
   root.classList.remove('waiting');
   if(!sleeping&&(!playing||video.paused))beginPlayback();
 }
-async function keepAwake(){
-  if(!navigator.wakeLock||wake&&!wake.released||sleeping||!playing)return;
-  const current=generation;
-  try{
-    const lock=await navigator.wakeLock.request('screen');
-    if(current!==generation||!playing||sleeping||wake&&!wake.released)await lock.release();
-    else wake=lock;
-  }catch{}
-}
 function beginPlayback(){
   if(!ready||!video.srcObject||sleeping)return;
   if(!playing){
     playing=true;playbackId++;
     if(dc.readyState==='open')dc.send('idr');
-    keepAwake();
   }
   video.play().catch(()=>{});
 }
@@ -256,12 +253,13 @@ async function connect(current,automatic){
       return;
     }
   }
-  if(!saved&&token){
+  const appPin=location.protocol==='https:'?companionApp.takePin():null;
+  if(!saved&&(appPin||token)){
     message('Waiting for approval','Choose Allow in AES on your PC.');
     const name=/iPhone/.test(navigator.userAgent)?'iPhone':/iPad/.test(navigator.userAgent)?'iPad':/Android/.test(navigator.userAgent)?'Android phone':'Web browser';
-    const response=await post('/pair',token,{name},125000);
+    const response=await post('/pair',appPin?null:token,appPin?{name:name+' app',pin:appPin}:{name},125000);
     if(current!==generation)return;
-    if(!response.ok){end('Pairing expired or declined');return}
+    if(!response.ok){end(response.status===401?'Incorrect pairing code':'Pairing expired or declined');return}
     const result=await response.json();
     if(current!==generation)return;
     rememberPhone(result);token=null;

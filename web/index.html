@@ -2,7 +2,7 @@
 <html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover, user-scalable=no">
 <meta name="theme-color" content="#070a0f"><meta name="apple-mobile-web-app-capable" content="yes">
-<title>AES Remote Play</title>
+<title>AES Companion</title>
 <meta name="apple-mobile-web-app-title" content="AES">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="mobile-web-app-capable" content="yes">
@@ -85,6 +85,17 @@ video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;pointe
 #oxide-link .wait .actions{display:flex;flex-wrap:wrap;justify-content:center;gap:10px}
 #oxide-link .wait .secondary{color:#d6dbe2;border-color:#ffffff55}
 #oxide-link .wait .device{font-size:13px;color:#c3ced7}
+#oxide-link .wait.setup{overflow-y:auto;justify-content:safe center;padding:max(20px,env(safe-area-inset-top)) 20px max(20px,env(safe-area-inset-bottom))}
+#oxide-link .setup .actions,#oxide-link .setup .device{display:none}
+#oxide-link #app-setup{width:min(330px,100%);display:grid;gap:14px;justify-items:stretch}
+#oxide-link #app-setup img{width:72px;height:72px;border-radius:20px;justify-self:center;box-shadow:0 10px 24px #0005}
+#oxide-link #app-setup p{font-size:15px;line-height:1.55;justify-self:center}
+#oxide-link #app-setup button{min-height:46px;background:linear-gradient(#ffffff19,#ffffff02),#111721}
+#oxide-link #app-setup .primary{border-color:var(--ice);background:linear-gradient(#ffffff18,#ffffff03),var(--tint)}
+#oxide-link #app-pin{display:grid;gap:12px}
+#oxide-link #app-code{width:100%;padding:12px 0 12px .25em;background:#070a0f99;border:1px solid #ffffff50;border-radius:14px;color:white;font:600 24px ui-monospace,monospace;text-align:center;letter-spacing:.25em;user-select:text;-webkit-user-select:text}
+#oxide-link #app-code:focus{outline:2px solid var(--ice);outline-offset:1px}
+#oxide-link #app-setup small{color:#ffcb98;line-height:1.4}
 #oxide-link .toolbar .leave{color:#ffb19a}
 @media(max-height:400px){#oxide-link .wait{gap:9px;padding:12px}#oxide-link .wait button{padding:10px 20px}}
 /* library styles */
@@ -102,9 +113,20 @@ video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;pointe
  <symbol id="ol-up" viewBox="0 0 24 24"><path d="m5 15 7-7 7 7"/></symbol>
 </defs></svg>
 
-<video autoplay muted playsinline disablepictureinpicture></video>
+<video muted playsinline disablepictureinpicture></video>
 <div class="wait"><div class="brand"><svg><use href="#ol-cast"/></svg> AES Remote Play</div>
-<b id="headline">Connecting to AES…</b><p id="message">Keep AES open on your PC.</p>
+<b id="headline" aria-live="polite">Connecting to AES…</b><p id="message">Keep AES open on your PC.</p>
+<div id="app-setup" hidden>
+  <img src="/icon-192.png" loading="lazy" alt="" width="72" height="72">
+  <button id="install-app" class="primary" hidden>Install AES Companion</button>
+  <p id="app-help"></p>
+  <button id="pair-browser" class="secondary" hidden>Pair in this browser</button>
+  <form id="app-pin" hidden>
+    <input id="app-code" type="text" inputmode="numeric" pattern="[0-9]{8}" maxlength="8" autocomplete="one-time-code" aria-label="8-digit pairing code" placeholder="00000000" required>
+    <button class="primary" type="submit">Pair with AES</button>
+  </form>
+  <small id="app-warning" role="status" hidden></small>
+</div>
 <div class="actions">
 <button id="play" hidden>Start playing</button>
 <button id="retry" hidden>Reconnect</button>
@@ -128,7 +150,7 @@ video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;pointe
    <button class="sound" aria-label="Audio output" aria-haspopup="dialog"><svg><use href="#ol-vol"/></svg><span>Audio output</span></button>
    <button class="toggle" aria-label="Show touch controls" aria-pressed="true"><svg><use href="#ol-pad"/></svg></button>
    <button class="game-menu" aria-label="Game menu"><svg viewBox="0 0 24 24"><path d="M3 5h18M3 12h18M3 19h18"/></svg></button>
-   <button class="full" aria-label="Full screen"><svg viewBox="0 0 24 24"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/></svg></button>
+   <button class="full" aria-label="Full screen"></button>
   </div>
 
 </main>
